@@ -34,3 +34,5 @@ end $$;
 drop trigger if exists notifications_push on public.notifications;
 create trigger notifications_push after insert on public.notifications
   for each row execute function public.push_notification();
+
+grant select, delete on public.device_tokens to service_role;
