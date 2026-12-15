@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { beep, q, supabase, useLive } from './lib';
-import { SignOut } from './ui';
+import { Ring, SignOut } from './ui';
 
 const CONDITIONS = [
   ['good', 'سليم', ShieldCheck], ['near_expiry', 'قارب الانتهاء', CalendarClock],
@@ -23,23 +23,6 @@ const MESSAGES = [
   [/jwt|expired|not authenticated/i, 'انتهت الجلسة. سجّل الخروج ثم ادخل من جديد'],
 ];
 const friendly = (message = '') => MESSAGES.find(([pattern]) => pattern.test(message))?.[1] ?? message;
-
-function Ring({ value, total, size = 84, stroke = 9 }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#ffffff1a" strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#bef264" strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c * (1 - (total ? value / total : 0))} className="transition-all duration-700" />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center">
-        <span dir="ltr" className="text-xl font-black text-white">{value}/{total}</span>
-      </div>
-    </div>
-  );
-}
 
 // DataWedge types the barcode as keystrokes, usually followed by Enter. The page does not wait for
 // Enter: a code that matches a product opens at once, and anything else is taken after a short pause.
@@ -458,17 +441,6 @@ export default function Staff({ profile }) {
             )}
             {message && (
               <p role="status" className={`animate-slide rounded-xl p-3 text-sm font-bold ${message.ok ? 'bg-lime-300/20 text-lime-100' : 'animate-shake bg-rose-500/20 text-rose-100'}`}>{message.text}</p>
-            )}
-
-            {list.length > 0 && (
-              <div className="flex items-center gap-1" aria-label="مسار الأرفف">
-                {list.slice().sort(byRack).map((t) => (
-                  <div key={t.task_id} className="min-w-0 flex-1 text-center">
-                    <div className={`h-1.5 rounded-full ${t.status !== 'pending' ? 'bg-lime-300' : t === next ? 'animate-pulse bg-amber-300' : 'bg-white/15'}`} />
-                    <span className="text-[9px] font-bold text-emerald-200/70">{t.location_rack}</span>
-                  </div>
-                ))}
-              </div>
             )}
 
             {next ? (
