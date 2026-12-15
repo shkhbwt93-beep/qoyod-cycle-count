@@ -12,6 +12,6 @@
   .btn-light { @apply border-2 border-stone-300 bg-white text-emerald-950 active:bg-stone-200; }
   .btn-danger { @apply bg-red-700 active:bg-red-900; }
   .label { @apply mb-1 block font-bold; }
-  .safe-top { padding-top: calc(0.75rem + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))); }
-  .safe-bottom { padding-bottom: calc(1rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+  .safe-top { padding-top: 0.5rem; }
+  .safe-bottom { padding-bottom: 1rem; }
 }
