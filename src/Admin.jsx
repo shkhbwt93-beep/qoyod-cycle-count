@@ -1,5 +1,5 @@
 import { BarChart3, ClipboardCheck, RefreshCw, Send, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { callFunction, formatDate, q, supabase, useAction, useLive } from './lib';
 import { ErrorLine, Notice, Progress, SignOut } from './ui';
 
@@ -142,6 +142,26 @@ async function loadCounts(filter) {
   return q(query);
 }
 
+// Files sit in a private bucket; the admin gets short-lived signed links.
+function Attachments({ items }) {
+  const [urls, setUrls] = useState([]);
+  useEffect(() => {
+    let live = true;
+    supabase.storage.from('count-media').createSignedUrls(items.map((i) => i.path), 3600)
+      .then(({ data }) => live && setUrls(data?.map((d) => d.signedUrl) ?? []));
+    return () => { live = false; };
+  }, [items]);
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map((item, i) => (urls[i] ? (
+        item.kind === 'image' ? <a key={item.path} href={urls[i]} target="_blank" rel="noreferrer"><img src={urls[i]} alt="مرفق" className="h-24 w-24 rounded-lg object-cover" /></a>
+          : item.kind === 'video' ? <video key={item.path} src={urls[i]} controls preload="metadata" className="h-32 rounded-lg" />
+            : <audio key={item.path} src={urls[i]} controls preload="metadata" className="h-10 w-full" />
+      ) : <span key={item.path} className="h-24 w-24 animate-pulse rounded-lg bg-slate-200" />))}
+    </div>
+  );
+}
+
 function Review() {
   const [filter, setFilter] = useState('pending');
   const { data, error, reload } = useLive(async () => ({ filter, rows: await loadCounts(filter) }),
@@ -198,6 +218,7 @@ function Review() {
             </div>
             <p>الإنتاج: {formatDate(row.production_date)} · الانتهاء: <b>{formatDate(row.expiry_date)}</b></p>
             <p>الحالة: {CONDITION[row.storage_condition]}{row.notes && ` · ${row.notes}`}</p>
+            {row.attachments?.length > 0 && <Attachments items={row.attachments} />}
             {row.admin_status === 'approved' && <p className="font-bold">{SYNC[row.sync_status]}</p>}
             {row.sync_error && <p className="text-red-800">{row.sync_error}</p>}
             <div className="flex gap-2">

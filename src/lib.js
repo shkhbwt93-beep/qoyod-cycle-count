@@ -34,18 +34,22 @@ export const formatDate = (value, time = false) => (value
   : '—');
 
 let audio;
+// Medium-quiet tone plus a very light buzz: a scan is confirmed without being loud.
 export function beep(ok = true) {
+  navigator.vibrate?.(ok ? 25 : [35, 70, 35]);
   audio ??= new AudioContext();
   audio.resume();
-  (ok ? [[1400, 0]] : [[300, 0], [300, 0.22]]).forEach(([frequency, at]) => {
+  (ok ? [[1200, 0]] : [[300, 0], [300, 0.2]]).forEach(([frequency, at]) => {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
-    osc.type = 'square';
+    osc.type = 'sine';
     osc.frequency.value = frequency;
-    gain.gain.value = 0.25;
+    const start = audio.currentTime + at;
+    gain.gain.setValueAtTime(0.06, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
     osc.connect(gain).connect(audio.destination);
-    osc.start(audio.currentTime + at);
-    osc.stop(audio.currentTime + at + 0.16);
+    osc.start(start);
+    osc.stop(start + 0.15);
   });
 }
 

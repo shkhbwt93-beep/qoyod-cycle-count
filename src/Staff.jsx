@@ -1,6 +1,6 @@
 import {
-  ArrowRight, BellRing, CalendarClock, Check, Delete, Keyboard, Lock, Minus, PackageX,
-  Plus, ScanBarcode, ShieldCheck, Sparkles, ThermometerSun,
+  ArrowRight, BellRing, CalendarClock, Camera, Check, Delete, Film, Keyboard, Lock, Mic, Minus, PackageX,
+  Plus, ScanBarcode, ShieldCheck, Sparkles, Square, ThermometerSun, Video, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { beep, q, supabase, useLive } from './lib';
@@ -41,37 +41,163 @@ function Ring({ value, total, size = 84, stroke = 9 }) {
   );
 }
 
-// DataWedge types the barcode as keystrokes + Enter. Listening on the window means a scan is
-// caught whichever control has focus, and the Enter can never press a focused button.
-function useScanner(onScan) {
+// DataWedge types the barcode as keystrokes, usually followed by Enter. The page does not wait for
+// Enter: a code that matches a product opens at once, and anything else is taken after a short pause.
+// Listening on the window means a scan is caught whichever control has focus.
+function useScanner(onScan, onNfc, isKnown) {
   const handler = useRef(onScan);
   handler.current = onScan;
+  const nfc = useRef(onNfc);
+  nfc.current = onNfc;
+  const known = useRef(isKnown);
+  known.current = isKnown;
   useEffect(() => {
     let buffer = '';
     let last = 0;
+    let fired = 0;
+    let timer;
+    const fire = () => {
+      clearTimeout(timer);
+      const code = buffer.trim();
+      buffer = '';
+      if (code.length < 3) return;
+      fired = Date.now();
+      document.activeElement?.blur?.();
+      handler.current(code);
+    };
     const onKey = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       const at = Date.now();
       if (at - last > 300) buffer = '';
       last = at;
       if (e.key === 'Enter' || e.key === 'Tab') {
-        const code = buffer.trim();
-        buffer = '';
-        if (code.length < 3) return;
-        e.preventDefault();
-        e.stopPropagation();
-        document.activeElement?.blur?.();
-        handler.current(code);
+        // Enter after a scan must never press whatever button has focus.
+        if (buffer.trim().length >= 3 || at - fired < 600) { e.preventDefault(); e.stopPropagation(); }
+        fire();
       } else if (e.key.length === 1) {
         buffer += e.key;
+        clearTimeout(timer);
+        if (known.current(buffer.trim())) fire();
+        else timer = setTimeout(() => buffer.trim().length >= 6 && fire(), 150);
       }
     };
+    const onTag = (e) => nfc.current(e.detail?.text?.trim() || '', e.detail?.uid);
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('nfc-tag', onTag);
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('nfc-tag', onTag); clearTimeout(timer); };
   }, []);
 }
 
-function CountScreen({ session, set, busy, error, onSave, onBack }) {
+const MAX_MEDIA = 6;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const EXT = { 'image/jpeg': 'jpg', 'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/webm': 'webm', 'audio/webm': 'webm',
+  'audio/mp4': 'm4a', 'audio/ogg': 'ogg' };
+const extFor = (mime) => EXT[mime.split(';')[0]] || 'bin';
+const fmtSize = (bytes) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+// Photos are shrunk before upload: a shelf photo needs ~1600px, not 12 MP.
+async function shrinkImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('تعذّر قراءة الصورة'))), 'image/jpeg', 0.8));
+}
+
+// WhatsApp-style bar: a text note plus photo, video and voice attachments.
+function Composer({ session, set, onError }) {
+  const { note, media } = session;
+  const photo = useRef(null);
+  const clip = useRef(null);
+  const recorder = useRef(null);
+  const [seconds, setSeconds] = useState(null); // null = not recording
+  const full = media.length >= MAX_MEDIA;
+  const add = (item) => set({ media: [...session.media, { id: crypto.randomUUID(), ...item, url: URL.createObjectURL(item.blob) }] });
+  const remove = (item) => { URL.revokeObjectURL(item.url); set({ media: media.filter((m) => m.id !== item.id) }); };
+
+  const pick = (kind) => async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      if (kind === 'image') {
+        const blob = await shrinkImage(file);
+        add({ kind, blob, mime: 'image/jpeg', size: blob.size });
+      } else {
+        if (file.size > MAX_VIDEO_BYTES) throw new Error('الفيديو أكبر من 50 ميغابايت. صوّر مقطعًا أقصر');
+        add({ kind, blob: file, mime: file.type || 'video/mp4', size: file.size });
+      }
+    } catch (err) { onError(err.message); }
+  };
+
+  useEffect(() => {
+    if (seconds === null) return undefined;
+    if (seconds >= 120) { recorder.current?.stop(); return undefined; }
+    const t = setTimeout(() => setSeconds(seconds + 1), 1000);
+    return () => clearTimeout(t);
+  }, [seconds]);
+  useEffect(() => () => recorder.current?.state === 'recording' && recorder.current.stop(), []);
+
+  const toggleRecord = async () => {
+    if (recorder.current?.state === 'recording') return recorder.current.stop();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks = [];
+      rec.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setSeconds(null);
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size) add({ kind: 'audio', blob, mime: blob.type, size: blob.size });
+      };
+      recorder.current = rec;
+      rec.start();
+      setSeconds(0);
+    } catch { onError('لم يُسمح باستخدام المايكروفون. فعّل الإذن من إعدادات التطبيق'); }
+  };
+
+  const round = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-30';
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-extrabold text-emerald-100">ملاحظة <span className="font-normal text-emerald-200/60">(اختياري)</span></p>
+      {media.length > 0 && (
+        <ul className="flex gap-2 overflow-x-auto pb-1">
+          {media.map((m) => (
+            <li key={m.id} className="relative shrink-0">
+              {m.kind === 'image' ? <img src={m.url} alt="" className="h-16 w-16 rounded-xl object-cover" /> : (
+                <span className="flex h-16 w-16 flex-col items-center justify-center rounded-xl bg-white/10 text-[10px] font-bold text-emerald-100">
+                  {m.kind === 'video' ? <Film className="h-6 w-6" /> : <Mic className="h-6 w-6" />}<span dir="ltr">{fmtSize(m.size)}</span>
+                </span>
+              )}
+              <button type="button" aria-label="حذف المرفق" onClick={() => remove(m)}
+                className="absolute -top-1.5 -end-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-white"><X className="h-4 w-4" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-1.5 rounded-full bg-white/10 p-1.5">
+        {seconds === null ? (
+          <input value={note} maxLength={500} onChange={(e) => set({ note: e.target.value })} placeholder="اكتب ملاحظة…" aria-label="ملاحظة"
+            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-white placeholder:text-emerald-200/40 focus:outline-none" />
+        ) : (
+          <span className="flex-1 px-3 font-bold text-rose-300"><span className="animate-pulse">●</span> يسجّل… <span dir="ltr">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span></span>
+        )}
+        <input ref={photo} type="file" accept="image/*" capture="environment" hidden onChange={pick('image')} />
+        <input ref={clip} type="file" accept="video/*" capture="environment" hidden onChange={pick('video')} />
+        <button type="button" aria-label="إرفاق صورة" disabled={full || seconds !== null} onClick={() => photo.current.click()} className={`${round} bg-white/10 text-white`}><Camera /></button>
+        <button type="button" aria-label="إرفاق فيديو" disabled={full || seconds !== null} onClick={() => clip.current.click()} className={`${round} bg-white/10 text-white`}><Video /></button>
+        <button type="button" aria-label={seconds === null ? 'تسجيل صوتي' : 'إيقاف التسجيل'} disabled={full && seconds === null} onClick={toggleRecord}
+          className={`${round} ${seconds === null ? 'bg-lime-300 text-slate-900' : 'bg-rose-500 text-white'}`}>{seconds === null ? <Mic /> : <Square className="h-5 w-5" />}</button>
+      </div>
+    </div>
+  );
+}
+
+function CountScreen({ session, set, busy, error, onSave, onBack, onMediaError }) {
   const { task, qty, typed, expiry, condition, touched } = session;
   const shown = typed ?? String(qty);
   const ready = (qty > 0 || touched) && expiry !== null && typed === null;
@@ -81,7 +207,7 @@ function CountScreen({ session, set, busy, error, onSave, onBack }) {
     set({ typed: base.replace(/^0+(?=\d)/, '').slice(0, 5), touched: true });
   };
   const commit = () => set({ qty: Number(typed || 0), typed: null });
-  const label = busy ? 'جارٍ الحفظ…' : typed !== null ? 'اضغط تم لتثبيت الرقم'
+  const label = busy ? (session.progress || 'جارٍ الحفظ…') : typed !== null ? 'اضغط تم لتثبيت الرقم'
     : qty === 0 && !touched ? 'امسح الباركود أو أدخل الكمية' : expiry === null ? 'حدّد تاريخ الانتهاء' : 'حفظ والانتقال للتالي';
 
   return (
@@ -148,6 +274,8 @@ function CountScreen({ session, set, busy, error, onSave, onBack }) {
         ))}
       </div>
 
+      <Composer session={session} set={set} onError={onMediaError} />
+
       {error && <p role="alert" className="rounded-xl bg-rose-500/20 p-3 text-sm font-bold text-rose-100">{error}</p>}
       <button type="button" disabled={!ready || busy} onClick={onSave}
         className="flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 py-4 text-base font-black text-slate-900 disabled:bg-white/10 disabled:text-white/40">
@@ -183,8 +311,8 @@ export default function Staff({ profile }) {
   // A half-finished count survives an app restart or a crash.
   useEffect(() => {
     if (session) {
-      const { task, qty, expiry, condition, manual, touched } = session;
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ id: task.task_id, qty, expiry, condition, manual, touched }));
+      const { task, qty, expiry, condition, manual, touched, note } = session;
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ id: task.task_id, qty, expiry, condition, manual, touched, note }));
     }
   }, [session]);
   useEffect(() => {
@@ -192,21 +320,30 @@ export default function Staff({ profile }) {
     try {
       const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       const task = draft && pending.find((t) => t.task_id === draft.id);
-      if (task) setSession({ task, typed: null, ...draft });
+      if (task) setSession({ task, typed: null, note: '', media: [], ...draft });
       else if (draft) localStorage.removeItem(DRAFT_KEY);
     } catch { localStorage.removeItem(DRAFT_KEY); }
   }, [tasks.data]);
 
   const patch = (changes) => setSession((s) => (s ? { ...s, ...changes } : s));
-  const close = () => { localStorage.removeItem(DRAFT_KEY); setSession(null); setSaveError(''); };
+  const close = () => {
+    localStorage.removeItem(DRAFT_KEY);
+    session?.media.forEach((m) => URL.revokeObjectURL(m.url));
+    setSession(null);
+    setSaveError('');
+  };
   const open = (task, manual, qty = 0) => {
     setMessage(null);
     setSaveError('');
-    setSession({ task, manual, qty, typed: null, expiry: null, condition: 'good', touched: qty > 0 });
+    setSession({ task, manual, qty, typed: null, expiry: null, condition: 'good', touched: qty > 0, note: '', media: [] });
   };
 
-  const onScan = (code) => {
+  const onScan = (raw) => {
     if (alert || busy || flash) return;
+    const known = (c) => list.some((t) => t.barcode === c || t.sku === c);
+    // A sticker may hold a link or a sentence ending in the code.
+    const tail = raw.split(/[\s/?=&#:]+/).filter(Boolean).pop();
+    const code = !known(raw) && tail && known(tail) ? tail : raw;
     const match = (t) => t.barcode === code || t.sku === code;
     if (session) {
       if (!match(session.task)) {
@@ -222,28 +359,46 @@ export default function Staff({ profile }) {
     beep(false);
     setMessage({ ok: false, text: list.some(match) ? 'تم جرد هذا المنتج' : `الباركود ${code} ليس ضمن مهامك اليوم` });
   };
-  useScanner(onScan);
+  const onNfc = (text, uid) => {
+    if (text) return onScan(text);
+    beep(false);
+    setMessage({ ok: false, text: `ملصق NFC بلا بيانات (${uid}). اكتب عليه باركود المنتج أو رمزه` });
+  };
+  useScanner(onScan, onNfc, (c) => list.some((t) => t.barcode === c || t.sku === c));
 
   const save = async () => {
     if (busy) return;
-    const { task, qty, expiry, condition, manual } = session;
+    const { task, qty, expiry, condition, manual, note, media } = session;
     setBusy(true);
     setSaveError('');
     try {
       if (expiry && new Date(expiry) < new Date(Date.now() - 86_400_000) && condition === 'good') {
         throw new Error('تاريخ الانتهاء مضى. غيّر الحالة إلى "قارب الانتهاء" أو "تالف" أو صحّح التاريخ');
       }
+      // Upload first; a retry skips files that already went up.
+      for (const [i, m] of media.entries()) {
+        if (m.path) continue;
+        patch({ progress: `جارٍ رفع المرفقات ${i + 1}/${media.length}…` });
+        const path = `${profile.id}/${task.task_id}/${m.id}.${extFor(m.mime)}`;
+        const { error } = await supabase.storage.from('count-media').upload(path, m.blob, { contentType: m.mime.split(';')[0], upsert: false });
+        // A retry after a lost response finds the file already there; that is fine.
+        if (error && !/already exists|duplicate/i.test(error.message)) throw new Error(error.message);
+        m.path = path;
+      }
       await q(supabase.rpc('submit_count', {
         p_task_id: task.task_id, p_actual_qty: qty, p_expiry: expiry || null, p_production: null,
-        p_condition: condition, p_notes: manual ? '[اختيار يدوي بدون مسح]' : null,
+        p_condition: condition, p_notes: [manual && '[اختيار يدوي بدون مسح]', note.trim()].filter(Boolean).join(' ') || null,
+        p_attachments: media.map(({ kind, path, mime, size }) => ({ kind, path, mime: mime.split(';')[0], size })),
       }));
       beep();
       localStorage.removeItem(DRAFT_KEY);
+      media.forEach((m) => URL.revokeObjectURL(m.url));
       setSession(null);
       setFlash(task);
       tasks.reload();
     } catch (e) {
       beep(false);
+      patch({ progress: '' });
       setSaveError(friendly(e.message));
     } finally {
       setBusy(false);
@@ -253,6 +408,12 @@ export default function Staff({ profile }) {
   const acknowledge = async () => {
     await supabase.rpc('mark_notification_read', { p_id: alert.id });
     alerts.reload();
+  };
+  // Typing a full code opens the product straight away; Enter is only needed for odd codes.
+  const typeCode = (value) => {
+    const code = value.trim();
+    if (code && list.some((t) => t.barcode === code || t.sku === code)) { setTyping(''); return onScan(code); }
+    setTyping(value);
   };
   const typedScan = (e) => {
     e.preventDefault();
@@ -264,7 +425,7 @@ export default function Staff({ profile }) {
     <div className="mx-auto min-h-screen max-w-xl bg-gradient-to-b from-emerald-950 to-slate-950 text-white">
       <div className="safe-top safe-bottom space-y-4 px-4">
         {session ? (
-          <CountScreen session={session} set={patch} busy={busy} error={saveError} onSave={save} onBack={close} />
+          <CountScreen session={session} set={patch} busy={busy} error={saveError} onSave={save} onBack={close} onMediaError={setSaveError} />
         ) : (
           <>
             <div className="flex items-center justify-between">
@@ -307,13 +468,14 @@ export default function Staff({ profile }) {
                   <p className="text-base font-extrabold">{next.name}</p>
                 </div>
 
-                <div className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-3xl border-2 border-dashed border-lime-300/60 text-lime-200">
+                <button type="button" onClick={() => window.ZebraScan?.softScan()}
+                  className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-3xl border-2 border-dashed border-lime-300/60 text-lime-200 active:bg-lime-300/10">
                   <ScanBarcode className="h-8 w-8" />
                   <span className="text-sm font-black">امسح باركود المنتج</span>
-                </div>
+                </button>
 
                 <form onSubmit={typedScan} className="flex gap-2">
-                  <input value={typing} onChange={(e) => setTyping(e.target.value)} dir="ltr" inputMode="numeric"
+                  <input value={typing} onChange={(e) => typeCode(e.target.value)} dir="ltr" inputMode="numeric"
                     placeholder="أو اكتب الباركود" aria-label="الباركود" autoComplete="off"
                     className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-3 text-center text-white placeholder:text-emerald-200/40 focus:outline-none focus:ring-2 focus:ring-lime-300" />
                   <button className="rounded-xl bg-white/10 px-4" aria-label="فتح بالباركود المكتوب"><Keyboard /></button>
