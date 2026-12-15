@@ -289,7 +289,11 @@ export default function Staff({ profile }) {
   const done = list.length - pending.length;
   const next = pending[0];
 
-  useEffect(() => { if (alert?.id) beep(); }, [alert?.id]);
+  useEffect(() => {
+    if (!alert?.id) return;
+    beep();
+    if (document.hidden) window.ZebraScan?.notify(alert.title || 'تنبيه من المدير', alert.message || '');
+  }, [alert?.id]);
   useEffect(() => { if (!message) return undefined; const t = setTimeout(() => setMessage(null), 4000); return () => clearTimeout(t); }, [message]);
   useEffect(() => { if (!flash) return undefined; const t = setTimeout(() => setFlash(null), 1100); return () => clearTimeout(t); }, [flash]);
 
