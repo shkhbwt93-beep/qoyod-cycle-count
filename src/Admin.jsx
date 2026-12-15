@@ -332,42 +332,43 @@ function SettingsForm({ saved, reload }) {
     }
   });
 
+  const lbl = 'mb-1 block text-sm font-bold text-emerald-100';
   return (
     <form className="space-y-3" onSubmit={save}>
-      <section className="card space-y-3">
-        <h2 className="text-lg font-bold">ربط قيود</h2>
+      <section className={`${glass} space-y-3`}>
+        <h2 className="text-lg font-black">ربط قيود</h2>
         <label className="block">
-          <span className="label">مفتاح API {saved.has_qoyod_key && '(محفوظ ✓)'}</span>
-          <input type="password" autoComplete="off" dir="ltr" className="field" value={form.qoyod_api_key}
+          <span className={lbl}>مفتاح API {saved.has_qoyod_key && '(محفوظ ✓)'}</span>
+          <input type="password" autoComplete="off" dir="ltr" className={darkField} value={form.qoyod_api_key}
             placeholder={saved.has_qoyod_key ? 'اتركه فارغاً للإبقاء على الحالي' : ''}
             onChange={(e) => set('qoyod_api_key', e.target.value)} />
         </label>
-        <label className="block"><span className="label">عنوان الخادم</span>
-          <select dir="ltr" className="field" value={form.qoyod_base_url} onChange={(e) => set('qoyod_base_url', e.target.value)}>
-            <option>https://api.qoyod.com/2.0</option>
-            <option>https://www.qoyod.com/2.0</option>
+        <label className="block"><span className={lbl}>عنوان الخادم</span>
+          <select dir="ltr" className={darkField} value={form.qoyod_base_url} onChange={(e) => set('qoyod_base_url', e.target.value)}>
+            <option className="text-slate-900">https://api.qoyod.com/2.0</option>
+            <option className="text-slate-900">https://www.qoyod.com/2.0</option>
           </select>
         </label>
-        <label className="flex items-center gap-3 text-lg font-bold">
-          <input type="checkbox" className="h-6 w-6" checked={form.auto_sync_enabled}
+        <label className="flex items-center gap-3 text-base font-black">
+          <input type="checkbox" className="h-6 w-6 accent-lime-300" checked={form.auto_sync_enabled}
             onChange={(e) => set('auto_sync_enabled', e.target.checked)} />
           إرسال التسويات المخزنية لقيود
         </label>
       </section>
-      <section className="card space-y-3">
+      <section className={`${glass} space-y-3`}>
         {NUMBERS.map(([name, label, min]) => (
-          <label key={name} className="block"><span className="label">{label}</span>
-            <input type="number" min={min ?? 1} step="1" required={min !== undefined} className="field"
+          <label key={name} className="block"><span className={lbl}>{label}</span>
+            <input type="number" min={min ?? 1} step="1" required={min !== undefined} className={darkField}
               value={form[name] ?? ''} onChange={(e) => set(name, e.target.value)} /></label>
         ))}
       </section>
-      <Notice message={message} />
-      <button className="btn w-full" disabled={busy}>حفظ الإعدادات</button>
-      <button type="button" className="btn btn-light w-full" disabled={busy || !saved.has_qoyod_key} onClick={sync}>
-        <RefreshCw /> مزامنة المنتجات الآن
+      <Notice dark message={message} />
+      <button className={`${pillLime} w-full`} disabled={busy}>حفظ الإعدادات</button>
+      <button type="button" className={`${pillGhost} w-full`} disabled={busy || !saved.has_qoyod_key} onClick={sync}>
+        <RefreshCw className="h-5 w-5" /> مزامنة المنتجات الآن
       </button>
-      <p className="text-center text-slate-600">آخر مزامنة: {formatDate(saved.last_sync_at, true)}</p>
-      <ErrorLine error={saved.last_sync_error} />
+      <p className="text-center text-sm text-emerald-200/70">آخر مزامنة: {formatDate(saved.last_sync_at, true)}</p>
+      <ErrorLine dark error={saved.last_sync_error} />
     </form>
   );
 }
@@ -376,7 +377,7 @@ function QoyodSettings() {
   const { data, error, reload } = useLive(() => q(supabase.from('system_settings').select(COLUMNS).eq('id', 1).single()));
   return (
     <>
-      <ErrorLine error={error} />
+      <ErrorLine dark error={error} />
       {data && <SettingsForm saved={data} reload={reload} />}
     </>
   );
@@ -391,7 +392,7 @@ const TABS = [
 export default function Admin({ profile }) {
   const [tab, setTab] = useState('dashboard');
   const [, title, , View] = TABS.find(([id]) => id === tab);
-  const light = tab === 'settings'; // the settings page keeps its original look
+  const light = false;
   return (
     <div className={`min-h-screen ${light ? '' : 'bg-gradient-to-b from-emerald-950 to-slate-950 text-white'}`}>
       <div className="mx-auto max-w-2xl pb-24">
