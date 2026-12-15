@@ -1,6 +1,10 @@
 package com.zebraqoyod.cyclecount;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
 import android.nfc.NfcAdapter;
@@ -19,6 +23,7 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCallback {
   private static final String DW_ACTION = "com.symbol.datawedge.api.ACTION";
   private static final String DW_PROFILE = "ZebraCycleCount";
+  private static final String SCAN_ACTION = "com.zebraqoyod.cyclecount.SCAN";
   private NfcAdapter nfc;
 
   /** Called from the page: pulls the scanner trigger, same as pressing the side button. */
@@ -42,14 +47,16 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
     Bundle app = new Bundle();
     app.putString("PACKAGE_NAME", getPackageName());
     app.putStringArray("ACTIVITY_LIST", new String[] {"*"});
-    String[][] plugins = {{"BARCODE", "scanner_input_enabled", "true"},
-        {"KEYSTROKE", "keystroke_output_enabled", "true"}, {"INTENT", "intent_output_enabled", "false"}};
-    for (String[] plugin : plugins) {
+    String[][][] plugins = {
+        {{"BARCODE"}, {"scanner_input_enabled", "true"}, {"scanner_selection", "auto"}},
+        {{"KEYSTROKE"}, {"keystroke_output_enabled", "false"}},
+        {{"INTENT"}, {"intent_output_enabled", "true"}, {"intent_action", SCAN_ACTION},
+            {"intent_category", "android.intent.category.DEFAULT"}, {"intent_delivery", "2"}}};
+    for (String[][] plugin : plugins) {
       Bundle params = new Bundle();
-      params.putString(plugin[1], plugin[2]);
-      if (plugin[0].equals("BARCODE")) params.putString("scanner_selection", "auto");
+      for (int i = 1; i < plugin.length; i++) params.putString(plugin[i][0], plugin[i][1]);
       Bundle pluginConfig = new Bundle();
-      pluginConfig.putString("PLUGIN_NAME", plugin[0]);
+      pluginConfig.putString("PLUGIN_NAME", plugin[0][0]);
       pluginConfig.putString("RESET_CONFIG", "false");
       pluginConfig.putBundle("PARAM_LIST", params);
       Bundle config = new Bundle();
@@ -62,16 +69,32 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
     }
   }
 
+  /** Scans arrive as a broadcast, so they work whatever has focus; the page gets a "dw-scan" event. */
+  private final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+      String data = intent.getStringExtra("com.symbol.datawedge.data_string");
+      if (data == null || data.isEmpty()) return;
+      String js = "window.dispatchEvent(new CustomEvent('dw-scan',{detail:" + JSONObject.quote(data) + "}))";
+      runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+    }
+  };
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     getBridge().getWebView().addJavascriptInterface(new ZebraScan(), "ZebraScan");
+    setVolumeControlStream(AudioManager.STREAM_MUSIC);
     configureDataWedge();
   }
 
   @Override
   public void onResume() {
     super.onResume();
+    IntentFilter filter = new IntentFilter(SCAN_ACTION);
+    filter.addCategory(Intent.CATEGORY_DEFAULT);
+    if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(scanReceiver, filter, Context.RECEIVER_EXPORTED);
+    else registerReceiver(scanReceiver, filter);
     nfc = NfcAdapter.getDefaultAdapter(this);
     if (nfc != null && nfc.isEnabled()) {
       nfc.enableReaderMode(this, this,
@@ -83,6 +106,7 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
   @Override
   public void onPause() {
     super.onPause();
+    try { unregisterReceiver(scanReceiver); } catch (RuntimeException ignored) { }
     if (nfc != null) {
       try { nfc.disableReaderMode(this); } catch (RuntimeException ignored) { }
     }

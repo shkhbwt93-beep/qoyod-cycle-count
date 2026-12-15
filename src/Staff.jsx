@@ -82,9 +82,11 @@ function useScanner(onScan, onNfc, isKnown) {
       }
     };
     const onTag = (e) => nfc.current(e.detail?.text?.trim() || '', e.detail?.uid);
+    const onWedge = (e) => { const code = String(e.detail || '').trim(); if (code.length >= 3) { fired = Date.now(); document.activeElement?.blur?.(); handler.current(code); } };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('nfc-tag', onTag);
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('nfc-tag', onTag); clearTimeout(timer); };
+    window.addEventListener('dw-scan', onWedge);
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('nfc-tag', onTag); window.removeEventListener('dw-scan', onWedge); clearTimeout(timer); };
   }, []);
 }
 
