@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes slide { from { opacity: 0; transform: translateY(14px); } }
+@keyframes pop { 0% { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.08); } }
+@keyframes laser { 0%, 100% { top: 12%; } 50% { top: 86%; } }
+@keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+@keyframes ring { 20%, 60% { transform: rotate(14deg); } 40%, 80% { transform: rotate(-14deg); } }
+
+.animate-slide { animation: slide 0.3s ease-out; }
+.animate-pop { animation: pop 0.45s ease-out; }
+.animate-laser { animation: laser 0.7s ease-in-out infinite; }
+.animate-shake { animation: shake 0.25s 3; }
+.animate-ring { animation: ring 1s ease-in-out 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

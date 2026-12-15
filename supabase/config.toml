@@ -1,0 +1,15 @@
+project_id = "zebra-qoyod-system"
+
+[auth]
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+
+# These functions verify the caller themselves (cron secret or active admin).
+[functions.generate-daily-tasks]
+verify_jwt = false
+[functions.sync-products]
+verify_jwt = false
+[functions.approve-and-sync]
+verify_jwt = false

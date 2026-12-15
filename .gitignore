@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.apk
+*.keystore
+*.jks
+supabase/.temp/
+supabase/.branches/
+release/
