@@ -32,36 +32,16 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
   private static final String SCAN_ACTION = "com.zebraqoyod.cyclecount.SCAN";
   private NfcAdapter nfc;
 
-  private static final String ALERT_CHANNEL = "manager_alerts_v1";
-
-  /** High-importance channel: heads-up banner, sound on the alarm stream (loud), strong vibration. */
-  private void createAlertChannel() {
-    NotificationChannel channel = new NotificationChannel(ALERT_CHANNEL, "تنبيهات المدير", NotificationManager.IMPORTANCE_HIGH);
-    channel.setDescription("مهام الجرد وتنبيهات المدير");
-    channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-        new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-    channel.enableVibration(true);
-    channel.setVibrationPattern(new long[] {0, 500, 250, 500, 250, 800});
-    channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-    getSystemService(NotificationManager.class).createNotificationChannel(channel);
-  }
-
-  private void showAlert(String title, String text) {
-    Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-    PendingIntent pending = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    Notification note = new Notification.Builder(this, ALERT_CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(title).setContentText(text)
-        .setStyle(new Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_ALARM)
-        .setContentIntent(pending).setAutoCancel(true).build();
-    getSystemService(NotificationManager.class).notify((int) (System.currentTimeMillis() & 0x7fffffff), note);
-  }
-
   /** Called from the page: pulls the scanner trigger, same as pressing the side button. */
   public class ZebraScan {
     @JavascriptInterface
     public void notify(String title, String text) {
-      showAlert(title, text);
+      AlertNotifier.show(MainActivity.this, title, text);
+    }
+
+    @JavascriptInterface
+    public String pushToken() {
+      return getSharedPreferences(PushService.PREFS, MODE_PRIVATE).getString("token", "");
     }
 
     @JavascriptInterface
@@ -120,7 +100,9 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     getBridge().getWebView().addJavascriptInterface(new ZebraScan(), "ZebraScan");
-    createAlertChannel();
+    AlertNotifier.createChannel(this);
+    com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnSuccessListener((token) ->
+        getSharedPreferences(PushService.PREFS, MODE_PRIVATE).edit().putString("token", token).apply());
     if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 77);
     }

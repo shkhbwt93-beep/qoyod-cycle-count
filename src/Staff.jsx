@@ -289,6 +289,18 @@ export default function Staff({ profile }) {
   const done = list.length - pending.length;
   const next = pending[0];
 
+  // Tell the server which device to push alerts to (the token arrives a moment after launch).
+  useEffect(() => {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      const token = window.ZebraScan?.pushToken?.();
+      if (token) {
+        clearInterval(timer);
+        supabase.rpc('register_push_token', { p_token: token }).then(() => {});
+      } else if (++tries > 20) clearInterval(timer);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [profile.id]);
   useEffect(() => {
     if (!alert?.id) return;
     beep();

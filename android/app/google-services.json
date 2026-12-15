@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "801165018042",
+    "project_id": "com-zebraqoyod-cyclecount",
+    "storage_bucket": "com-zebraqoyod-cyclecount.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:801165018042:android:39c5d316c0a582c9221383",
+        "android_client_info": {
+          "package_name": "com.zebraqoyod.cyclecount"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC3xinpK3TnJu7bVLQpeXAm1YigUpT0V0k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
