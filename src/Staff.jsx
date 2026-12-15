@@ -97,15 +97,15 @@ const EXT = { 'image/jpeg': 'jpg', 'video/mp4': 'mp4', 'video/3gpp': '3gp', 'vid
 const extFor = (mime) => EXT[mime.split(';')[0]] || 'bin';
 const fmtSize = (bytes) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-// Photos are shrunk before upload: a shelf photo needs ~1600px, not 12 MP.
+// Photos are shrunk before upload: a shelf photo needs ~1280px, not 12 MP.
 async function shrinkImage(file) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('تعذّر قراءة الصورة'))), 'image/jpeg', 0.8));
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('تعذّر قراءة الصورة'))), 'image/jpeg', 0.72));
 }
 
 // WhatsApp-style bar: a text note plus photo, video and voice attachments.
@@ -368,6 +368,25 @@ export default function Staff({ profile }) {
   };
   useScanner(onScan, onNfc, (c) => list.some((t) => t.barcode === c || t.sku === c));
 
+  const startUpload = (m, taskId) => {
+    if (m.path) return Promise.resolve();
+    if (!m.promise) {
+      const path = `${profile.id}/${taskId}/${m.id}.${extFor(m.mime)}`;
+      m.promise = supabase.storage.from('count-media').upload(path, m.blob, { contentType: m.mime.split(';')[0], upsert: false })
+        .then(({ error }) => {
+          // A retry after a lost response finds the file already there; that is fine.
+          if (error && !/already exists|duplicate/i.test(error.message)) throw new Error(error.message);
+          m.path = path;
+        })
+        .catch((e) => { m.promise = null; throw e; });
+    }
+    return m.promise;
+  };
+  useEffect(() => {
+    if (!session?.task) return;
+    session.media.forEach((m) => { if (!m.path && !m.promise) startUpload(m, session.task.task_id).catch(() => {}); });
+  }, [session?.media]);
+
   const save = async () => {
     if (busy) return;
     const { task, qty, expiry, condition, manual, note, media } = session;
@@ -377,16 +396,9 @@ export default function Staff({ profile }) {
       if (expiry && new Date(expiry) < new Date(Date.now() - 86_400_000) && condition === 'good') {
         throw new Error('تاريخ الانتهاء مضى. غيّر الحالة إلى "قارب الانتهاء" أو "تالف" أو صحّح التاريخ');
       }
-      // Upload first; a retry skips files that already went up.
-      for (const [i, m] of media.entries()) {
-        if (m.path) continue;
-        patch({ progress: `جارٍ رفع المرفقات ${i + 1}/${media.length}…` });
-        const path = `${profile.id}/${task.task_id}/${m.id}.${extFor(m.mime)}`;
-        const { error } = await supabase.storage.from('count-media').upload(path, m.blob, { contentType: m.mime.split(';')[0], upsert: false });
-        // A retry after a lost response finds the file already there; that is fine.
-        if (error && !/already exists|duplicate/i.test(error.message)) throw new Error(error.message);
-        m.path = path;
-      }
+      // Files start uploading the moment they are attached; here we only wait for any still running.
+      patch({ progress: 'جارٍ رفع المرفقات…' });
+      await Promise.all(media.map((m) => startUpload(m, task.task_id)));
       await q(supabase.rpc('submit_count', {
         p_task_id: task.task_id, p_actual_qty: qty, p_expiry: expiry || null, p_production: null,
         p_condition: condition, p_notes: [manual && '[اختيار يدوي بدون مسح]', note.trim()].filter(Boolean).join(' ') || null,
