@@ -317,7 +317,7 @@ export default function Admin({ profile }) {
   const [, title, , View] = TABS.find(([id]) => id === tab);
   return (
     <div className="mx-auto max-w-2xl pb-24">
-      <header className="safe-top sticky top-0 z-10 flex items-center justify-between bg-slate-900 px-4 pb-3 text-white">
+      <header className="safe-top sticky top-0 z-10 flex items-center justify-between bg-emerald-950 px-4 pb-3 text-white">
         <h1 className="text-xl font-bold">{title}</h1>
         <div className="flex items-center gap-2"><span>{profile.full_name}</span><SignOut /></div>
       </header>
